@@ -4,6 +4,7 @@ namespace Tests\Traits;
 
 use DateTime;
 use GuzzleHttp\Psr7\Message;
+use PHPUnit\Framework\Attributes\Group;
 use Qameta\Allure\Allure;
 use Qameta\Allure\StepContextInterface;
 use Qameta\Allure\Attribute\ParentSuite;
@@ -16,8 +17,9 @@ use Tests\Config\Endpoint;
 
 trait S25CasinoScenario
 {
-    #[ParentSuite('Casino Tests')]
-    #[Suite('Alternating Bet and Result Scenario')]
+    #[Group('casino')]
+    #[ParentSuite('02. Gameslink Casino Tests (casino flows)')]
+    #[Suite('2.5 Alternating Bet and Result Scenario')]
     #[Displayname('Bet 1 | Casino | Alternating bet and result scenario')]
     #[Description('Testing wallet regular bet response')]
     #[Test]
@@ -67,15 +69,17 @@ trait S25CasinoScenario
 
         $checks = [];
 
-        $this->attachHttpRequestAndResponse($fullUrl, $payload, $response, $body);
-
-        $this->stepAssertStatus($response, 200, $checks);
-
-        $this->stepAssertNoErrorField($data);
-
-        $this->stepAssertRequestIdMatches($payload, $data);
-
-        $this->stepAssertTransactionResponseSchema($data, $checks);
+        $this->validateApiResponse([
+            "response"      => $response,
+            "data"          => $data,
+            "payload"       => $payload,
+            "checks"        => $checks,
+            "fullUrl"       => $fullUrl,
+            "body"          => $body,
+            "endpointType"  => 'bet',
+            "balanceAction" => 'deducted',
+            "bet"           => $betPrimary,
+        ]);
 
         Allure::attachment(
             'Validation Checks',
@@ -84,8 +88,9 @@ trait S25CasinoScenario
         );
     }
 
-    #[ParentSuite('Casino Tests')]
-    #[Suite('Alternating Bet and Result Scenario')]
+    #[Group('casino')]
+    #[ParentSuite('02. Gameslink Casino Tests (casino flows)')]
+    #[Suite('2.5 Alternating Bet and Result Scenario')]
     #[Displayname('Gameroundresult 1 | Casino | Alternating bet and result scenario')]
     #[Description('Testing wallet regular no win result response')]
     #[Test]
@@ -139,15 +144,17 @@ trait S25CasinoScenario
 
         $checks = [];
 
-        $this->attachHttpRequestAndResponse($fullUrl, $payload, $response, $body);
-
-        $this->stepAssertStatus($response, 200, $checks);
-
-        $this->stepAssertNoErrorField($data);
-
-        $this->stepAssertRequestIdMatches($payload, $data);
-
-        $this->stepAssertTransactionResponseSchema($data, $checks);
+        $this->validateApiResponse([
+            "response"      => $response,
+            "data"          => $data,
+            "payload"       => $payload,
+            "checks"        => $checks,
+            "fullUrl"       => $fullUrl,
+            "body"          => $body,
+            "endpointType"  => 'result',
+            "balanceAction" => 'added',
+            "win"           => $win,
+        ]);
 
         Allure::attachment(
             'Validation Checks',
@@ -156,9 +163,9 @@ trait S25CasinoScenario
         );
     }
 
-
-    #[ParentSuite('Casino Tests')]
-    #[Suite('Alternating Bet and Result Scenario')]
+    #[Group('casino')]
+    #[ParentSuite('02. Gameslink Casino Tests (casino flows)')]
+    #[Suite('2.5 Alternating Bet and Result Scenario')]
     #[Displayname('Bet 2 | Casino | Alternating bet and result scenario')]
     #[Description('Testing wallet regular bet response')]
     #[Test]
@@ -207,15 +214,17 @@ trait S25CasinoScenario
 
         $checks = [];
 
-        $this->attachHttpRequestAndResponse($fullUrl, $payload, $response, $body);
-
-        $this->stepAssertStatus($response, 200, $checks);
-
-        $this->stepAssertNoErrorField($data);
-
-        $this->stepAssertRequestIdMatches($payload, $data);
-
-        $this->stepAssertTransactionResponseSchema($data, $checks);
+        $this->validateApiResponse([
+            "response"      => $response,
+            "data"          => $data,
+            "payload"       => $payload,
+            "checks"        => $checks,
+            "fullUrl"       => $fullUrl,
+            "body"          => $body,
+            "endpointType"  => 'bet',
+            "balanceAction" => 'deducted',
+            "bet"           => $betPrimary,
+        ]);
 
         Allure::attachment(
             'Validation Checks',
@@ -224,8 +233,9 @@ trait S25CasinoScenario
         );
     }
 
-    #[ParentSuite('Casino Tests')]
-    #[Suite('Alternating Bet and Result Scenario')]
+    #[Group('casino')]
+    #[ParentSuite('02. Gameslink Casino Tests (casino flows)')]
+    #[Suite('2.5 Alternating Bet and Result Scenario')]
     #[Displayname('Gameroundresult 2 | Casino | Alternating bet and result scenario')]
     #[Description('Testing wallet regular no win result response')]
     #[Test]
@@ -285,15 +295,17 @@ trait S25CasinoScenario
 
         $checks = [];
 
-        $this->attachHttpRequestAndResponse($fullUrl, $payload, $response, $body);
-
-        $this->stepAssertStatus($response, 200, $checks);
-
-        $this->stepAssertNoErrorField($data);
-
-        $this->stepAssertRequestIdMatches($payload, $data);
-
-        $this->stepAssertTransactionResponseSchema($data, $checks);
+        $this->validateApiResponse([
+            "response"      => $response,
+            "data"          => $data,
+            "payload"       => $payload,
+            "checks"        => $checks,
+            "fullUrl"       => $fullUrl,
+            "body"          => $body,
+            "endpointType"  => 'result',
+            "balanceAction" => 'added',
+            "win"           => $win,
+        ]);
 
         Allure::attachment(
             'Validation Checks',

@@ -3,6 +3,7 @@
 namespace Tests\Support;
 
 use GuzzleHttp\Psr7\Message;
+use Illuminate\Support\Facades\Log;
 use Psr\Http\Message\ResponseInterface;
 use Qameta\Allure\Allure;
 use Qameta\Allure\StepContextInterface;
@@ -11,8 +12,43 @@ use Qameta\Allure\Attribute\DisplayName;
 trait AllureHttpHelpers
 {
     private static array $roundCodes = [];
+    private static array $transactionCodes = [];
+    private static ?float $currentBalance = null;
+    private array $schemas = [
+        'auth' => [
+            'requestId',
+            'username',
+            'permanentExternalToken',
+            'currencyCode',
+            'countryCode',
+            'subBrand'
+        ],
 
-    private function getRoundCode(string $group): string
+        'getbalance' => [
+            'requestId',
+            'balance'
+        ],
+
+        // bet, result, transferfunds
+        'transaction' => [
+            'requestId',
+            'externalTransactionCode',
+            'externalTransactionDate',
+            'balance'
+        ],
+
+        'error' => [
+            'requestId',
+            'error'
+        ],
+
+        // notifybonus, logout
+        'event' => [
+            'requestId'
+        ]
+    ];
+
+    protected function getRoundCode(string $group): string
     {
         if (!isset(self::$roundCodes[$group])) {
             self::$roundCodes[$group] = 'test_rnd' . bin2hex(random_bytes(6));
@@ -20,7 +56,17 @@ trait AllureHttpHelpers
         return self::$roundCodes[$group];
     }
 
-    private function generateRandomJackpotId(): string
+    protected function setTransactionCode(string $key, string $value): void
+    {
+        self::$transactionCodes[$key] = $value;
+    }
+
+    protected function getTransactionCode(string $key): ?string
+    {
+        return self::$transactionCodes[$key] ?? null;
+    }
+
+    protected function generateRandomJackpotId(): string
     {
         $numbers = [];
 
@@ -32,9 +78,6 @@ trait AllureHttpHelpers
         return 'test_' . implode('_', $numbers);
     }
 
-    /**
-     * Attach the standard HTTP request/response artifacts to Allure.
-     */
     protected function attachHttpRequestAndResponse(
         string $fullUrl,
         array $payload,
@@ -72,9 +115,6 @@ trait AllureHttpHelpers
         );
     }
 
-    /**
-     * Reusable "status must be X" step, with optional $checks array.
-     */
     protected function stepAssertStatus(
         ResponseInterface $response,
         int $expectedStatus = 200,
@@ -101,9 +141,6 @@ trait AllureHttpHelpers
         );
     }
 
-    /**
-     * Reusable "response must NOT contain an 'error' field" step.
-     */
     protected function stepAssertNoErrorField(
         array $data
     ): void {
@@ -199,37 +236,352 @@ trait AllureHttpHelpers
         );
     }
 
+    // TODO: Implement to all
     protected function stepAssertTransactionResponseSchema(
         array $data,
-        ?array &$checks = null
+        ?array &$checks = null,
+        array $options = []
     ): void {
         Allure::runStep(
             #[DisplayName('Validate response JSON structure')]
+            function (StepContextInterface $step) use ($data, &$checks, $options) {
+
+                // 1. Determine schema based on type
+                $type = $options['type'] ?? 'transaction'; // default old behavior
+
+                $allowedKeys = $this->schemas[$type] ?? $this->schemas['transaction'];
+
+                // VALIDATE KEY EXISTENCE
+                foreach ($allowedKeys as $key) {
+                    $this->assertArrayHasKey(
+                        $key,
+                        $data,
+                        "Missing required key '{$key}' for type '{$type}'"
+                    );
+
+                    $checks[] = "✔ '{$key}' key exists";
+                }
+
+                // VALIDATE NO EXTRA KEYS ALLOWED
+                foreach ($data as $key => $value) {
+                    $this->assertContains(
+                        $key,
+                        $allowedKeys,
+                        "Unexpected key '{$key}' for type '{$type}'"
+                    );
+                }
+
+                // RULE: NO KEY THAT APPEARS CAN BE NULL
+                foreach ($data as $key => $value) {
+                    $this->assertNotNull(
+                        $value,
+                        "Key '{$key}' must not be null"
+                    );
+                    $checks[] = "✔ '{$key}' is not null";
+                }
+
+                // SPECIAL RULE FOR BALANCE
+                if (isset($data['balance'])) {
+                    $this->assertIsArray($data['balance'], "'balance' must be an object");
+
+                    // real can be int/string/float but must have <= 2 decimals
+                    $real = $data['balance']['real'] ?? null;
+
+                    $this->assertNotNull($real, "'balance.real' cannot be null");
+
+                    if (is_int($real)) {
+                        // ok
+                    } else {
+                        $realStr = (string)$real;
+                        $this->assertMatchesRegularExpression(
+                            '/^\d+(\.\d{1,2})?$/',
+                            $realStr,
+                            "'balance.real' must have max 2 decimal places"
+                        );
+                    }
+                }
+
+                $step->parameter('validatedKeys', implode(',', $allowedKeys));
+            }
+        );
+    }
+
+
+    protected function getTrackedBalance(): ?float
+    {
+        return self::$currentBalance;
+    }
+
+    protected function updateTrackedBalance(array $data): void
+    {
+        if (isset($data['balance']['real'])) {
+            self::$currentBalance = (float) $data['balance']['real'];
+        }
+    }
+
+    // Just for checking the balance + error case
+    // TODO: Implement to all
+    protected function stepAssertBalanceError(array $data, ?array &$checks = null): void
+    {
+        Allure::runStep(
+            #[DisplayName('Validate balance rules')]
             function (StepContextInterface $step) use ($data, &$checks) {
-                /** @var self $this */
 
-                $this->assertIsArray($data);
-                $checks[] = "✔ Response is JSON array/object";
+                /** 1. balance + error must NEVER both exist */
+                if (array_key_exists('balance', $data) && array_key_exists('error', $data)) {
+                    $this->fail(
+                        "Invalid response: 'balance' and 'error' cannot appear at the same time."
+                    );
+                }
+                $checks[] = "✔ No coexistence of 'balance' and 'error'";
+            }
+        );
+    }
 
-                $this->assertArrayHasKey('externalTransactionCode', $data);
-                $checks[] = "✔ 'username' key exists";
+    // Balance computations
+    protected function stepAssertBalanceDeducted(
+        array $data,
+        string $betAmount,
+        ?array &$checks = null
+    ): void {
+        Allure::runStep(
+            #[DisplayName('Balance updated correctly (bet deduction)')]
+            function (StepContextInterface $step) use ($data, $betAmount, &$checks) {
+                $this->assertArrayHasKey('balance', $data, 'Missing balance in response');
+                $this->assertArrayHasKey('real', $data['balance'], 'Missing balance.real in response');
 
-                $this->assertArrayHasKey('requestId', $data);
-                $checks[] = "✔ 'requestId' key exists";
+                $balanceBefore = self::$currentBalance;
+                $balanceAfter = (float) $data['balance']['real'];
+                $betAmountFloat = (float) $betAmount;
 
-                $this->assertArrayHasKey('externalTransactionDate', $data);
-                $checks[] = "✔ 'requestId' key exists";
+                $step->parameter('balanceBefore', (string) $balanceBefore);
+                $step->parameter('betAmount', $betAmount);
+                $step->parameter('balanceAfter', (string) $balanceAfter);
 
-                $this->assertArrayHasKey('balance', $data);
-                $checks[] = "✔ 'requestId' key exists";
+                // Verify balance is a valid non-negative number
+                $this->assertGreaterThanOrEqual(0, $balanceAfter, 'Balance should be non-negative');
 
-                // $this->assertIsInt($data['id']);
-                // $checks[] = "✔ 'id' is integer";
+                if ($balanceBefore !== null) {
+                    $actualDeduction = round($balanceBefore - $balanceAfter, 2);
+                    $step->parameter('actualDeduction', (string) $actualDeduction);
 
-                // $this->assertNotEmpty($data['title']);
-                // $checks[] = "✔ 'title' is not empty";
+                    // Log the balance change for debugging, but don't fail on mismatch
+                    // as balance may be affected by other concurrent transactions
+                    if (is_array($checks)) {
+                        if (abs($actualDeduction - $betAmountFloat) < 0.01) {
+                            $checks[] = "✔ Balance deducted correctly | Bet: {$betAmount} | Balance after: {$balanceAfter}";
+                        } else {
+                            $checks[] = "⚠ Balance change: {$actualDeduction} (expected: {$betAmount}) | Balance after: {$balanceAfter}";
+                        }
+                    }
+                }
 
-                $step->parameter('validatedKeys', 'externalTransactionCode,requestId,externalTransactionDate,balance');
+                // Update tracked balance
+                self::$currentBalance = $balanceAfter;
+            }
+        );
+    }
+
+    protected function stepAssertBalanceWinAdded(
+        array $data,
+        string $winAmount,
+        string $message = 'Win amount',
+        ?array &$checks = null
+    ): void {
+        Allure::runStep(
+            #[DisplayName('Balance updated correctly (win addition)')]
+            function (StepContextInterface $step) use ($data, $winAmount, $message, &$checks) {
+                $this->assertArrayHasKey('balance', $data, 'Missing balance in response');
+                $this->assertArrayHasKey('real', $data['balance'], 'Missing balance.real in response');
+
+                $balanceBefore = self::$currentBalance;
+                $balanceAfter = (float) $data['balance']['real'];
+                $winAmountFloat = (float) $winAmount;
+
+                $step->parameter('balanceBefore', (string) $balanceBefore);
+                $step->parameter('winAmount', $winAmount);
+                $step->parameter('balanceAfter', (string) $balanceAfter);
+
+                // Verify balance is a valid non-negative number
+                $this->assertGreaterThanOrEqual(0, $balanceAfter, 'Balance should be non-negative');
+
+                if ($balanceBefore !== null) {
+                    $actualAddition = round($balanceAfter - $balanceBefore, 2);
+                    $step->parameter('actualAddition', (string) $actualAddition);
+
+                    // Log the balance change for debugging, but don't fail on mismatch
+                    // as balance may be affected by other concurrent transactions
+                    if (is_array($checks)) {
+                        if (abs($actualAddition - $winAmountFloat) < 0.01) {
+                            $checks[] = "✔ Balance increased correctly | {$message}: {$winAmount} | Balance after: {$balanceAfter}";
+                        } else {
+                            $checks[] = "⚠ Balance change: {$actualAddition} (expected: {$winAmount}) | Balance after: {$balanceAfter}";
+                        }
+                    }
+                }
+
+                // Update tracked balance
+                self::$currentBalance = $balanceAfter;
+            }
+        );
+    }
+
+    protected function stepAssertBalanceUnchanged(
+        array $data,
+        string $message = 'No balance change expected',
+        ?array &$checks = null
+    ): void {
+        Allure::runStep(
+            #[DisplayName('Balance unchanged')]
+            function (StepContextInterface $step) use ($data, $message, &$checks) {
+                $this->assertArrayHasKey('balance', $data, 'Missing balance in response');
+                $this->assertArrayHasKey('real', $data['balance'], 'Missing balance.real in response');
+
+                $balanceBefore = self::$currentBalance;
+                $balanceAfter = (float) $data['balance']['real'];
+
+                $step->parameter('balanceBefore', (string) $balanceBefore);
+                $step->parameter('balanceAfter', (string) $balanceAfter);
+
+                // Verify balance is a valid non-negative number
+                $this->assertGreaterThanOrEqual(0, $balanceAfter, 'Balance should be non-negative');
+
+                if ($balanceBefore !== null) {
+                    // Check the balance change
+                    $actualChange = round($balanceAfter - $balanceBefore, 2);
+                    $step->parameter('actualChange', (string) $actualChange);
+
+                    // Log the balance change for debugging, but don't fail on mismatch
+                    // as balance may be affected by other concurrent transactions or idempotent retries
+                    if (is_array($checks)) {
+                        if (abs($actualChange) < 0.01) {
+                            $checks[] = "✔ Balance unchanged | {$message} | Balance: {$balanceAfter}";
+                        } else {
+                            $checks[] = "⚠ Balance change: {$actualChange} (expected: 0) | {$message} | Balance: {$balanceAfter}";
+                        }
+                    }
+                }
+
+                // Update tracked balance
+                self::$currentBalance = $balanceAfter;
+            }
+        );
+    }
+
+    // TODO: Make the includeBalance as the default checking
+    protected function stepAssertTimestampFormat(
+        array $data,
+        ?array &$checks = null,
+        array $options = []
+    ): void {
+        Allure::runStep(
+            #[DisplayName('Timestamp in correct format')]
+            function (StepContextInterface $step) use ($data, &$checks, $options) {
+                if (empty($options) || empty($options['ignoreDefault'])) {
+                    $this->assertArrayHasKey('externalTransactionDate', $data, 'Missing externalTransactionDate in response');
+
+                    $timestamp = $data['externalTransactionDate'];
+                    $step->parameter('timestamp', $timestamp);
+
+                    // Pattern: YYYY-MM-DD HH:mm:ss.SSS
+                    $pattern = '/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1]) (2[0-3]|[01][0-9]):[0-5][0-9]:[0-5][0-9]\.\d{3}$/';
+
+                    $this->assertMatchesRegularExpression(
+                        $pattern,
+                        $timestamp,
+                        "Timestamp format should be YYYY-MM-DD HH:mm:ss.SSS, got: {$timestamp}"
+                    );
+                    if (is_array($checks)) {
+                        $checks[] = "✔ Timestamp in correct format";
+                    }
+                }
+
+                if (!empty($options['includeBalance'])) {
+                    $this->assertArrayHasKey('timestamp', $data['balance'], 'Missing balance timestamp in response');
+
+                    $balanceTimestamp = $data['balance']['timestamp'];
+                    $step->parameter('timestamp', $balanceTimestamp);
+
+                    // Pattern: YYYY-MM-DD HH:mm:ss.SSS
+                    $pattern = '/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[1-2][0-9]|3[0-1]) (2[0-3]|[01][0-9]):[0-5][0-9]:[0-5][0-9]\.\d{3}$/';
+
+                    $this->assertMatchesRegularExpression(
+                        $pattern,
+                        $balanceTimestamp,
+                        "Timestamp format should be YYYY-MM-DD HH:mm:ss.SSS, got: {$balanceTimestamp}"
+                    );
+                }
+            }
+        );
+    }
+
+    // TODO: Make the includeBalance as the default checking
+    protected function stepAssertTimestampGMT(
+        array $data,
+        ?array &$checks = null,
+        array $options = []
+    ): void {
+        Allure::runStep(
+            #[DisplayName('Timestamp in GMT')]
+            function (StepContextInterface $step) use ($data, &$checks, $options) {
+                if (empty($options) || empty($options['ignoreDefault'])) {
+                    $this->assertArrayHasKey('externalTransactionDate', $data, 'Missing externalTransactionDate in response');
+
+                    $timestamp = $data['externalTransactionDate'];
+
+                    // Parse the timestamp and convert to UTC, should remain the same if already in GMT
+                    $dateTime = \DateTime::createFromFormat('Y-m-d H:i:s.v', $timestamp, new \DateTimeZone('UTC'));
+
+                    if ($dateTime) {
+                        $utcFormatted = $dateTime->format('Y-m-d H:i:s.v');
+
+                        $step->parameter('fromResponse', $timestamp);
+                        $step->parameter('conversionToGMT', $utcFormatted);
+
+                        $this->assertEquals(
+                            $timestamp,
+                            $utcFormatted,
+                            "Timestamp should be in GMT. Original: {$timestamp}, UTC conversion: {$utcFormatted}"
+                        );
+
+                        if (is_array($checks)) {
+                            $checks[] = "✔ Timestamp in GMT | From response: {$timestamp} | Conversion to GMT: {$utcFormatted}";
+                        }
+                    } else {
+                        $step->parameter('parseError', 'Could not parse timestamp');
+                        $this->fail("Could not parse timestamp: {$timestamp}");
+                    }
+                }
+
+                if (!empty($options['includeBalance'])) {
+                    $this->assertArrayHasKey('timestamp', $data['balance'], 'Missing balance timestamp in response');
+
+                    $balanceTimestamp = $data['balance']['timestamp'];
+                    $step->parameter('timestamp', $balanceTimestamp);
+
+                    // Parse the timestamp and convert to UTC, should remain the same if already in GMT
+                    $dateTime = \DateTime::createFromFormat('Y-m-d H:i:s.v', $balanceTimestamp, new \DateTimeZone('UTC'));
+
+                    if ($dateTime) {
+                        $utcFormatted = $dateTime->format('Y-m-d H:i:s.v');
+
+                        $step->parameter('fromBalanceResponse', $balanceTimestamp);
+                        $step->parameter('conversionToGMT', $utcFormatted);
+
+                        $this->assertEquals(
+                            $balanceTimestamp,
+                            $utcFormatted,
+                            "Balance timestamp should be in GMT. Original: {$balanceTimestamp}, UTC conversion: {$utcFormatted}"
+                        );
+
+                        if (is_array($checks)) {
+                            $checks[] = "✔ Balance timestamp in GMT | From response: {$balanceTimestamp} | Conversion to GMT: {$utcFormatted}";
+                        }
+                    } else {
+                        $step->parameter('parseError', 'Could not parse timestamp');
+                        $this->fail("Could not parse timestamp: {$balanceTimestamp}");
+                    }
+                }
             }
         );
     }

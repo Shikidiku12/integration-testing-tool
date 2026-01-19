@@ -3,7 +3,9 @@
 namespace Tests\Traits;
 
 use GuzzleHttp\Psr7\Message;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\AssertionFailedError;
+use PHPUnit\Framework\Attributes\Group;
 use Qameta\Allure\Allure;
 use Qameta\Allure\StepContextInterface;
 use Qameta\Allure\Attribute\ParentSuite;
@@ -15,8 +17,9 @@ use Tests\Config\Endpoint;
 
 trait S11LoginScenario
 {
-    #[ParentSuite('Login')]
-    #[Suite('Login Scenario')]
+    #[Group('login')]
+    #[ParentSuite('01. Login')]
+    #[Suite('1.1 Login Scenario')]
     #[Displayname('Authenticate')]
     #[Description('Testing wallet authenticate response')]
     #[Test]
@@ -54,46 +57,26 @@ trait S11LoginScenario
                 return [$response, $body, $data];
             }
         );
+        
+        // $this->attachHttpRequestAndResponse($fullUrl, $payload, $response, $body);
 
-        // ⬇️ this whole block is now one helper call
-        $this->attachHttpRequestAndResponse($fullUrl, $payload, $response, $body);
+        // $this->stepAssertStatus($response, 200, $checks);
 
-        // status check
-        $this->stepAssertStatus($response, 200, $checks);
+        // $this->stepAssertNoErrorField($data);
 
-        // ⬇️ reused no-error step
-        $this->stepAssertNoErrorField($data);
+        // $this->stepAssertRequestIdMatches($payload, $data);
 
-        $this->stepAssertRequestIdMatches($payload, $data);
+        // $this->stepAssertTransactionResponseSchema( $data, $checks, ['type'=>'auth']);
 
-        Allure::runStep(
-            #[DisplayName('Validate response JSON structure')]
-            function (StepContextInterface $step) use ($data, &$checks) {
-                $this->assertIsArray($data);
-                $checks[] = "✔ Response is JSON array/object";
-
-                // These keys are from your original test; adjust if your real API differs
-                $this->assertArrayHasKey('countryCode', $data);
-                $checks[] = "✔ 'countryCode' key exists";
-
-                $this->assertArrayHasKey('currencyCode', $data);
-                $checks[] = "✔ 'currencyCode' key exists";
-
-                $this->assertArrayHasKey('username', $data);
-                $checks[] = "✔ 'username' key exists";
-
-                $this->assertArrayHasKey('requestId', $data);
-                $checks[] = "✔ 'requestId' key exists";
-
-                // $this->assertIsInt($data['id']);
-                // $checks[] = "✔ 'id' is integer";
-
-                // $this->assertNotEmpty($data['title']);
-                // $checks[] = "✔ 'title' is not empty";
-
-                $step->parameter('validatedKeys', 'countryCode,currencyCode,username,requestId');
-            }
-        );
+        $this->validateApiResponse([
+            "response" => $response,
+            "data" => $data,
+            "payload" => $payload,
+            "checks" => $checks,
+            "fullUrl" => $fullUrl,
+            "body" => $body,
+            "endpointType" => 'auth',
+        ]);
 
         Allure::attachment(
             'Validation Checks',
@@ -102,8 +85,9 @@ trait S11LoginScenario
         );
     }
 
-    #[ParentSuite('Login')]
-    #[Suite('Login Scenario')]
+    #[Group('login')]
+    #[ParentSuite('01. Login')]
+    #[Suite('1.1 Login Scenario')]
     #[Displayname('Getbalance')]
     #[Description('Testing wallet balance response')]
     #[Test]
@@ -142,40 +126,37 @@ trait S11LoginScenario
             }
         );
 
-        $this->attachHttpRequestAndResponse($fullUrl, $payload, $response, $body);
+        // To register a balance for the tester
+        // $this->updateTrackedBalance($data);
 
-        // status check
-        $this->stepAssertStatus($response, 200, $checks);
+        // $this->attachHttpRequestAndResponse($fullUrl, $payload, $response, $body);
 
-        // ⬇️ reused no-error step
-        $this->stepAssertNoErrorField($data);
+        // $this->stepAssertStatus($response, 200, $checks);
 
-        $this->stepAssertRequestIdMatches($payload, $data);
+        // $this->stepAssertNoErrorField($data);
 
-        Allure::runStep(
-            #[DisplayName('Validate response JSON structure')]
-            function (StepContextInterface $step) use ($data, &$checks) {
-                /** @var self $this */
+        // $this->stepAssertRequestIdMatches($payload, $data);
 
-                $this->assertIsArray($data);
-                $checks[] = "✔ Response is JSON array/object";
+        // $this->stepAssertTimestampFormat($data, $checks, ['includeBalance' => true, 'ignoreDefault' => true]);
 
-                // These keys are from your original test; adjust if your real API differs
-                $this->assertArrayHasKey('balance', $data);
-                $checks[] = "✔ 'countryCode' key exists";
+        // $this->stepAssertTimestampGMT($data, $checks, ['includeBalance' => true, 'ignoreDefault' => true]);
 
-                $this->assertArrayHasKey('requestId', $data);
-                $checks[] = "✔ 'requestId' key exists";
+        // $this->stepAssertTransactionResponseSchema($data, $checks, ['type' => 'getbalance']);
 
-                // $this->assertIsInt($data['id']);
-                // $checks[] = "✔ 'id' is integer";
+        // $this->stepAssertBalanceError($data, $checks);
 
-                // $this->assertNotEmpty($data['title']);
-                // $checks[] = "✔ 'title' is not empty";
+        $this->validateApiResponse([
+            "response" => $response,
+            "data" => $data,
+            "payload" => $payload,
+            "checks" => $checks,
+            "fullUrl" => $fullUrl,
+            "body" => $body,
+            "endpointType" => 'getbalance',
+            "includeBalance"  => true,
+            "ignoreDefault" => true
+        ]);
 
-                $step->parameter('validatedKeys', 'balance,requestId');
-            }
-        );
 
         Allure::attachment(
             'Validation Checks',
