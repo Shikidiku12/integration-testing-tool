@@ -218,3 +218,4 @@ cd /home/ubuntu/qa_tool
 git pull
 docker compose -f compose.prod.yml up -d --build
 ```
+---
